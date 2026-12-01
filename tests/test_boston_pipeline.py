@@ -91,6 +91,44 @@ def test_width_follows_the_retained_parallel_edge(G_ll, dem_path):
     assert graph.edges[3, 0]["width_source"] == "osm:est_width"
 
 
+def test_width_filter_keeps_the_shortest_eligible_parallel_edge(G_ll, dem_path):
+    narrow = G_ll.edges[0, 3, 0]
+    narrow["width"] = "6"
+    start, finish = narrow["geometry"].coords
+    middle = ((start[0] + finish[0]) / 2, start[1] + 0.00008)
+    G_ll.add_edge(0, 3, geometry=LineString([start, middle, finish]), width="9")
+    G_ll.edges[3, 0, 0]["width"] = "8"
+    G_ll.edges[0, 1, 0]["width"] = "6"
+
+    unfiltered = prepare_graph(G_ll, dem_path)
+    graph = prepare_graph(G_ll, dem_path, min_width_m=8)
+
+    assert unfiltered.edges[0, 3]["width_m"] == 6
+    assert graph.edges[0, 3]["width_m"] == 9
+    assert graph.edges[3, 0]["width_m"] == 8
+    assert not graph.has_edge(0, 1)
+    assert graph.edges[1, 0]["width_m"] is None
+    assert graph.graph["min_width_m"] == 8
+
+
+def test_width_filter_can_exclude_unknown_edges(G_ll, dem_path):
+    cycle = [(0, 3), (3, 4), (4, 1), (1, 0)]
+    for u, v in cycle + [(7, 8), (8, 7)]:
+        G_ll.edges[u, v, 0]["width"] = "9"
+    G_ll.edges[3, 0, 0]["width"] = "6"
+
+    graph = prepare_graph(G_ll, dem_path, min_width_m=8, drop_unknown_width=True)
+
+    assert set(graph.edges) == set(cycle)
+    assert nx.is_strongly_connected(graph)
+    assert graph.graph["drop_unknown_width"]
+
+
+def test_width_filter_reports_an_empty_graph(G_ll, dem_path):
+    with pytest.raises(ValueError, match="Width filtering left no strongly connected component"):
+        prepare_graph(G_ll, dem_path, drop_unknown_width=True)
+
+
 def test_interior_bend_pieces_keep_their_way_width(G_ll, dem_path):
     original = G_ll.edges[0, 3, 0]
     start, finish = original["geometry"].coords

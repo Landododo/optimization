@@ -244,8 +244,19 @@ def prepare_graph(
     segment_m: float = 25.0,
     smooth_window: int = 3,
     bend_threshold_deg: float = 30.0,
+    *,
+    min_width_m: float | None = None,
+    drop_unknown_width: bool = False,
 ) -> nx.DiGraph:
-    """Turn an OSMnx lon/lat MultiDiGraph into a solver-ready DiGraph."""
+    """Turn an OSMnx lon/lat MultiDiGraph into a solver-ready DiGraph.
+
+    Apply the optional width rules before choosing among parallel edges.
+    Streets with unknown widths remain eligible unless explicitly excluded.
+    Keep the largest strongly connected component after applying width rules.
+    """
+    if min_width_m is not None and (not math.isfinite(min_width_m) or min_width_m <= 0):
+        raise ValueError("min_width_m must be a positive finite number")
+
     G_ll = ox.truncate.largest_component(G_ll, strongly=True)
     G = ox.project_graph(G_ll)            # metres (UTM)
     crs_m = G.graph["crs"]
@@ -305,10 +316,14 @@ def prepare_graph(
         )
 
     for u, v, k, d in G.edges(keys=True, data=True):
-        if D.has_edge(u, v) and D[u][v]["length"] <= d["length"]:
-            continue                       # keep the shorter parallel edge
-        asc, desc = climb[(u, v, k)]
         width_m, width_source = osm_width(d)
+        if width_m is None and drop_unknown_width:
+            continue
+        if width_m is not None and min_width_m is not None and width_m < min_width_m:
+            continue
+        if D.has_edge(u, v) and D[u][v]["length"] <= d["length"]:
+            continue                       # keep the shortest eligible parallel edge
+        asc, desc = climb[(u, v, k)]
         D.add_edge(
             u,
             v,
@@ -321,6 +336,16 @@ def prepare_graph(
             width_m=width_m,
             width_source=width_source,
         )
+
+    if min_width_m is not None or drop_unknown_width:
+        component = max(nx.strongly_connected_components(D), key=len)
+        if len(component) < 3:
+            raise ValueError(
+                "Width filtering left no strongly connected component with at least three nodes. "
+                "Lower the cutoff or keep unknown widths."
+            )
+        D = D.subgraph(component).copy()
+        D.graph.update(min_width_m=min_width_m, drop_unknown_width=drop_unknown_width)
     return D
 
 def _download_osm_with_backoff(
@@ -357,6 +382,9 @@ def build_region_graph(
     segment_m: float = 25.0,
     bend_threshold_deg: float = 30.0,
     raw_cache_path: Path | str | None = None,
+    *,
+    min_width_m: float | None = None,
+    drop_unknown_width: bool = False,
 ) -> nx.DiGraph:
     """Download streets for the region (with retry & local caching) and build the solver graph."""
     if raw_cache_path is not None and Path(raw_cache_path).exists():
@@ -370,7 +398,12 @@ def build_region_graph(
             print(f"Cached raw OSM graph to {raw_cache_path}", flush=True)
 
     return prepare_graph(
-        G_ll, dem_path, segment_m=segment_m, bend_threshold_deg=bend_threshold_deg
+        G_ll,
+        dem_path,
+        segment_m=segment_m,
+        bend_threshold_deg=bend_threshold_deg,
+        min_width_m=min_width_m,
+        drop_unknown_width=drop_unknown_width,
     )
 
 def nearest_node(D: nx.DiGraph, lon: float, lat: float):

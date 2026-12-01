@@ -117,6 +117,23 @@ if known:
     print(known[0]["width_m"], known[0]["width_source"])
 ```
 
+### Optional minimum street width
+
+Set `--min-width-m` when building a graph to remove directed street segments with a mapped width below that threshold. The default keeps streets whose width is unknown. Add `--drop-unknown-width` to require a mapped width. You can use that flag with or without a minimum. After width filtering, the builder keeps the largest strongly connected component so the solver snaps the start to the remaining network. Sparse width tags can leave the strict graph with too few connected streets for a loop.
+
+The following example uses 8 m to illustrate the filter. Use a separate `--output` path so the existing cache stays available.
+
+```bash
+python scripts/build_boston_graph.py --region marathon --network bike \
+  --dem data/marathon_dem.tif --raw-cache data/raw_marathon_bike_width.graphml \
+  --min-width-m 8 --output data/marathon_bike_min_width_8m.pkl
+
+python -u scripts/solve_boston_loop.py \
+  --graph data/marathon_bike_min_width_8m.pkl --km 5
+```
+
+For a strict comparison, add `--drop-unknown-width` to the build command and use a different filename. If you omit `--output`, the builder adds a suffix for each active filter, such as `_min_width_8m` or `_known_only`. The solver takes the selected cache as input. Its length, elevation, and turn objective applies to the streets still available in that graph.
+
 ---
 
 ## Step 2: Solve for an Optimal Route & Generate Visuals
@@ -149,13 +166,14 @@ python -u scripts/solve_boston_loop.py \
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |
-| `--region` | `esplanade` / `marathon` | Cached region name matching `data/<region>_<network>.pkl` |
-| `--network` | `walk` | Network type (`bike` recommended for $42.195\text{ km}$; `walk` for $\le 10\text{ km}$) |
-| `--km` | `5.0` | Target loop distance in kilometers (use `42.195` for a marathon) |
-| `--start-lon` | `-71.07847` | Starting longitude (snaps to nearest graph node) |
-| `--start-lat` | `42.34962` | Starting latitude (snaps to nearest graph node) |
-| `--length-penalty` | `10.0` | Cost per meter off target; pass `0` to enforce a hard distance window |
-| `--time-limit` | `0` | Solver time limit in seconds (`0` = run until a valid single loop is found) |
+| `--region` | `marathon` | Region used to find `data/<region>_<network>.pkl` when no graph path is passed |
+| `--network` | `walk` | Network used to find `data/<region>_<network>.pkl` when no graph path is passed |
+| `--graph` | Region/network cache | Processed graph pickle to load. Relative paths are evaluated from the working directory. |
+| `--km` | `42.195` | Target loop distance in kilometers |
+| `--start-lon` | `-71.07847` | Starting longitude projected onto the nearest street |
+| `--start-lat` | `42.34962` | Starting latitude projected onto the nearest street |
+| `--length-penalty` | `0.0` | A positive value sets the cost per meter off target. Zero enforces a hard distance window. |
+| `--time-limit` | `7200` | Solver time limit per cut round in seconds. Zero removes the time limit. |
 | `--quiet` | `False` | Suppress live HiGHS solver table output (keeps timestamped stage logs) |
 
 ---
@@ -174,7 +192,8 @@ python scripts/quick_walk.py --region esplanade --network walk --km 5.0
 
 Each run prints summary metrics to the terminal and saves a two-panel figure in `output/`:
 
-* **`output/<region>_loop.png`** (from `solve_boston_loop.py`)
+* **`output/<region>_loop.png`** (from `solve_boston_loop.py` with the region/network cache)
+* **`output/by_graph/<graph-stem>_loop.png`** (from `solve_boston_loop.py --graph PATH`)
 * **`output/<region>_quick_<km>km.png`** (from `quick_walk.py`)
 * **`output/loop_route.png`** (from `demo_loop.py`)
 
