@@ -28,7 +28,7 @@ data/
 # OSMnx cache (created in the working directory by default)
 cache/
 
-# Generated output
+# Generated output (including animation/output/)
 output/
 
 # Secrets and local settings
@@ -39,3 +39,6 @@ output/
 .DS_Store
 .vscode/
 .idea/
+
+# Local notes
+/marathon-project-notes.md

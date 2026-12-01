@@ -1,0 +1,202 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.92in,headheight=14pt]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{212B27}
+\definecolor{accent}{HTML}{25584D}
+\definecolor{slate}{HTML}{4F6058}
+\hypersetup{colorlinks=true,linkcolor=accent,urlcolor=accent,
+  pdftitle={Designing a Turn-Aware Marathon Loop in Boston}}
+\graphicspath{{figures/}{report/figures/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.53em}
+\setlength{\abovedisplayskip}{7pt}
+\setlength{\belowdisplayskip}{7pt}
+\setlength{\abovedisplayshortskip}{3pt}
+\setlength{\belowdisplayshortskip}{6pt}
+\renewcommand{\arraystretch}{1.24}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{slate}15.C57 \enspace Optimization}
+\fancyhead[R]{\small\color{slate}Boston marathon course design}
+\fancyfoot[R]{\small\color{slate}\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+
+% Replace these two fields before circulating a team-authored version.
+\newcommand{\TeamNames}{\textit{[Team member names]}}
+\newcommand*{\VideoURL}{}
+\newcommand{\ReportVideo}{%
+  \ifx\VideoURL\empty
+    \textit{[Add the shareable video URL here]}%
+  \else
+    \href{\VideoURL}{Watch the project video}%
+  \fi}
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\begin{document}
+\color{ink}
+
+{\small\bfseries\color{accent} FALL 2026 TERM PROJECT \enspace / \enspace TEAM WORKING PAPER\par}
+\vspace{0.5em}
+{\LARGE\bfseries Designing a Turn-Aware\\[2pt] Marathon Loop in Boston\par}
+\vspace{0.7em}
+\TeamNames \hfill December 7, 2026
+
+{\small\textbf{Project video}\quad \ReportVideo \par}
+\vspace{0.5em}
+
+\textbf{Summary.}
+We study a marathon course that starts and finishes on Boylston Street in Boston. The decision is which directed street segments to use in a single loop that meets a marathon-distance window. The model scores cumulative ascent, descent, route length, and sharp changes in direction. We build the street graph from OpenStreetMap and derive elevation from the U.S. Geological Survey's 3D Elevation Program. A mixed-integer linear program selects the segments and uses turn penalties computed from street geometry.
+
+The recorded full-network run produced a feasible 42.275 km loop with 343 m of cumulative ascent and 74 charged turns. Its objective was 29.6\% lower than that of the initial waypoint-based candidate, under the same scoring rule. HiGHS reported a 48.9\% gap to its lower bound, so the run leaves substantial room for further search. A separate relaxation of the street-reuse constraints explains why those constraints matter. It finds a much lower-scoring route by repeatedly using smooth rotaries. The preprocessing now also records available street-width information to support later route screening.
+
+\section{Decision problem and motivation}
+
+An event organizer designing a new loop must find enough connected, usable street to cover a marathon while balancing runner experience and event logistics. A shared start and finish can simplify some staging decisions. Terrain and sharp turns affect the character of a course throughout the route, so a shortest-path calculation between two landmarks cannot capture the decision. Here the organizer specifies a start and finish and a distance band. The optimization chooses a sequence of streets with lower modeled course cost.
+
+We model the course geometry and direction of travel. The study uses a 42.195 km target and a 200 m tolerance on either side. It excludes repeated graph nodes apart from the return to the start and limits use of each unordered endpoint pair to one direction. We treat the output as a shortlist candidate for field review. Race-day access, crowd capacity, emergency passage, surface quality, course certification, and traffic management remain separate deployment decisions.
+
+The modeled costs are expressed in points. The weights encode the preferences of this experiment and permit comparison on a common scale. Translating points into expected race times would require a separate calibration study.
+
+\clearpage
+\section{Data and preprocessing}
+
+The Boston instance combines directed street geometry from the OpenStreetMap bicycle network with a USGS 3DEP terrain raster requested at 10 m resolution. Direction matters for admissible movement, slopes, and turns. The bicycle network provides broad coverage of streets and paths. Candidate routes require further checking for pedestrian use and race permissions.
+
+\medskip
+\begin{tabular}{@{}p{0.22\linewidth}p{0.35\linewidth}p{0.35\linewidth}@{}}
+\toprule
+\textbf{Input} & \textbf{Graph information} & \textbf{Use in the study}\\
+\midrule
+\raggedright OSM street network & \raggedright Street geometry, connectivity, and available width tags & \raggedright Construct directed edges and locate the course\tabularnewline
+\raggedright USGS 3DEP raster & \raggedright Elevation samples along each projected edge & \raggedright Estimate cumulative ascent and descent\tabularnewline
+\raggedright Course specification & \raggedright Boylston start, distance window, and scoring parameters & \raggedright Anchor the route and score eligible loops\tabularnewline
+\bottomrule
+\end{tabular}
+\medskip
+
+We retain the largest strongly connected component and project to UTM Zone 19N to compute lengths in meters. The builder splits eligible geometries at interior deflections above \(30^\circ\), so a bend can receive a turn penalty between its two segments. For parallel edges with the same ordered endpoints, it keeps the shorter edge. The start coordinate is projected onto the nearest street and represented by an endpoint or a synthetic node that splits the edge.
+
+The builder samples terrain at intervals of at most 25 m, smooths eligible edge samples, and sums the positive and negative elevation increments separately. This captures elevation changes within individual edges. The last leg of the incoming polyline and the first leg of the outgoing polyline give the headings at a junction. Their wrapped difference determines the absolute deflection.
+
+\subsection*{Street width and coverage}
+
+The builder stores each available width in meters with its OpenStreetMap source tag. It checks explicit carriageway width first, generic mapped width second, and tagged estimates third. Missing or ambiguous observations stay unknown. Split edges retain the original width metadata. The graph topology, costs, and constraints are unchanged by these additional attributes.
+
+The enriched Boston cache has mapped widths on 24,817 of 56,132 directed edges (44.2\%) before the start is inserted. On the recorded route, 539 of 685 directed edges have a width, covering 29.915 km (70.8\%). The other 12.360 km require a width check. The known edge values on that route range from 4.0 to 32.6 m, with a median of 18.3 m across edges with a width. These counts refer to directed graph edges and may include both directions of a physical street.
+
+A mapped width can describe a carriageway or a path and can vary along a simplified edge. The runner corridor available on race day also depends on lane closures, barriers, furniture, turns, and crowd operations. A minimum-width constraint requires a definition of usable width and an explicit review process for unobserved segments.
+
+\clearpage
+\section{Optimization formulation}
+
+Let \(G=(V,E)\) be the processed directed graph, \(s\in V\) the start and finish, and \(\delta^-(v)\) and \(\delta^+(v)\) the incoming and outgoing directed edges at \(v\). For each edge \(e\), let \(\ell_e\) denote length, \(a_e\) cumulative ascent, and \(d_e\) cumulative descent, all in meters. Let \(\mathcal P\) consist of ordered pairs \(p=(e,f)\) that can be traveled consecutively and incur positive turn cost. Immediate reversal pairs are excluded. Define the coefficients
+\[
+c_e=\gamma\ell_e+\alpha a_e+\beta d_e,\qquad
+q_p=k\bigl(\max\{0,\theta_p-\theta_0\}\bigr)^2.
+\]
+The Boston configuration uses \((\gamma,\alpha,\beta)=(1,1,0.5)\), \(\theta_0=30^\circ\), and \(k=0.2\). A \(90^\circ\) turn contributes \(720\) cost points. Let \(\mathcal U\) be the collection of sets \(U\subseteq E\) grouping edges with the same unordered pair of endpoints.
+
+The variable \(x_e\in\{0,1\}\) indicates whether edge \(e\) is selected. Define \(y_v=\sum_{e\in\delta^-(v)}x_e\) as the selected arrivals at \(v\). For \(p=(e,f)\in\mathcal P\), the continuous variable \(z_p\in[0,1]\) prices the joint selection of the two edges. The hard-window model is
+\begin{align}
+\min\quad &\sum_{e\in E}c_e x_e+\sum_{p\in\mathcal P}q_p z_p
+  \label{eq:objective}\\
+\text{s.t.}\quad
+ &y_v=\sum_{e\in\delta^+(v)}x_e && v\in V \label{eq:flow}\\
+ &y_s=1,\qquad y_v\le 1 && v\in V\setminus\{s\} \label{eq:degree}\\
+ &\sum_{e\in U}x_e\le 1 && U\in\mathcal U \label{eq:reverse}\\
+ &41{,}995\le\sum_{e\in E}\ell_e x_e\le42{,}395 \label{eq:length}\\
+ &z_p\ge x_e+x_f-1 &&p=(e,f)\in\mathcal P \label{eq:turn}\\
+ &\sum_{e\in\delta^+(S)}x_e\ge y_r
+     && S\subseteq V\setminus\{s\},\ r\in S. \label{eq:cuts}
+\end{align}
+Here \(\delta^+(S)\) contains edges leaving the node set \(S\). Since \(q_p>0\) on \(\mathcal P\), minimization sets \(z_p\) to one when both edges are chosen and to zero otherwise. The square in \(q_p\) is evaluated before optimization, so the objective is linear in the variables. The model charges the closing transition at \(s\) when it has positive cost. The standalone route evaluator reports interior turns, so a like-for-like cost comparison adds any closing charge.
+
+Equations \eqref{eq:flow} and \eqref{eq:degree} make the selected graph a collection of cycles. Equation \eqref{eq:cuts} makes any selected component away from \(s\) leave its node set, so the retained selection forms one connected cycle through \(s\). The implementation initially omits this family and adds a cut for one representative \(r\) of each disconnected selected component after a solve. The rejected cycle cannot recur in isolation. The pair restriction applies to endpoints in the graph. A physical corridor can have distinct modeled endpoints, especially after direction-specific bend splits.
+
+\clearpage
+\section{Computational approach}
+
+The model combines graph searches, a feasible initial route, and a MILP solve. Their roles differ.
+
+\textbf{Distance pruning.}
+Two Dijkstra searches compute \(D_s(u)\) from the start and \(D^s(v)\) back to the start on the reverse graph, using length as the weight. A cycle containing \(e=(u,v)\) has length at least \(D_s(u)+\ell_e+D^s(v)\). The implementation removes edges whose bound exceeds \(1.10\) times the target. That cutoff exceeds the hard-window upper limit at marathon distance and retains every edge that a feasible marathon may use. For the recorded full instance it retained all 56,133 directed edges.
+
+\textbf{Warm start.}
+The initial heuristic stitches together street-cost shortest paths through sampled waypoints. Each leg uses length and elevation costs, and the assembled feasible loops are ranked under the full turn-aware objective. Refinement makes local path replacements using a directed line graph. A state represents one directed street, and an arc represents a transition whose cost includes the next street and the connecting turn. The main MILP retains its binary variables on the original directed edges.
+
+\textbf{Integer search and connectivity.}
+PuLP passes the optimization model and a feasible start to HiGHS. The method solves, checks the weakly connected components of the selected graph, and re-solves with additional cuts when a component lies away from the start. The recorded full-distance run retained the supplied refined route in the first round. It used a 60 s time limit per round and a configured relative gap tolerance of 60\%. The reported bound gap was 48.9\%. This establishes feasibility and gives a numerical bound on the remaining objective improvement.
+
+\begin{center}
+\includegraphics[width=.98\linewidth]{boston-course.pdf}
+\end{center}
+\vspace{-0.35em}
+{\small\noindent\textbf{Figure 1.} Recorded 42.275 km candidate and its terrain profile. The profile uses raster samples. The objective uses cumulative changes from the preprocessing of each street. Street geometry \copyright\ OpenStreetMap contributors. Elevation from USGS 3DEP.\par}
+
+\textbf{Smaller-instance diagnostic.}
+For a separate 5 km target, pruning retained 6,444 directed edges. The run added 75 cuts across seven rounds and returned one connected 5.055 km loop. This run demonstrates how the cuts repair disconnected selections. A controlled timing comparison would use the same graph, target, and solver settings across treatments.
+
+\clearpage
+\section{Findings and comparison}
+
+\subsection*{Benchmark on a common objective}
+
+The initial waypoint solution is an operationally simple benchmark. It meets the same distance and graph constraints as the refined candidate. Both are scored with identical weights and include the turn at the finish. The observed reduction comes from turn-aware refinement. The recorded HiGHS run returned the refined route edge for edge and supplied a bound on the MILP objective.
+
+\medskip
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+\textbf{Metric} & \textbf{Initial waypoint candidate} & \textbf{Recorded refined candidate}\\
+\midrule
+Distance (km) & 42.286 & 42.275\\
+Cumulative ascent (m) & 354.5 & 343.4\\
+Cumulative descent (m) & 354.1 & 342.4\\
+Charged turns, including closure & 127 & 74\\
+Turn cost (points) & 74,031.14 & 39,523.89\\
+Total objective (points) & 116,848.79 & 82,313.31\\
+\bottomrule
+\end{tabular*}
+\medskip
+
+The length differs by only about 11 m. The objective improvement comes predominantly from the turn term, which fell by roughly 34,507 points. The number of charged turns fell by 53. The comparison illustrates how a high turn weight can redirect a solution even when both routes already satisfy the distance target and their elevation totals are similar. The lower bound for the recorded full-instance run was \(42{,}049.27\) points. The 48.9\% gap leaves scope for further improvement.
+
+We also rescored these two fixed routes at other turn weights. At \(k=0\), their scores are 42,817.65 and 42,789.42 points. At \(k=0.1\), they are 79,833.22 and 62,551.36. This comparison measures sensitivity of the scores of the two existing routes. The effect of changing the weight on the chosen route would require new solves.
+
+\subsection*{Effect of preventing repeat streets}
+
+A separate experiment let streets and junctions repeat, retained the same target band and costs, and counted the traversal of every turn. On the cached graph, the exact optimum was \(42{,}434.30\) points at 41.997 km, with eight charged turns and a zero solver gap. Its repeated circuits include rotaries near Fresh Pond with zero turn charges. Restoring one direction per street pair while still allowing repeats yielded an optimum of \(42{,}670.85\) points. In contrast, repeating one short Back Bay rectangle from the start charged four corners on each of 50 laps and cost \(185{,}900.10\) points.
+
+These are experiments with different feasible sets. Their purpose is to expose the incentives in the objective. They show why restrictions on repeats shape the route and why roundabouts can look unusually inexpensive when only changes in heading above the threshold are charged. The unrestricted repeated-route score provides context for the objective, while the waypoint benchmark provides the comparison within the race-course feasible set.
+
+\clearpage
+\section{Practical impact and next steps}
+
+The model gives a course designer a repeatable way to compare loops under explicit preferences and show where the score comes from. This can narrow the set of layouts that merit street-level review. In the recorded comparison, turn-aware search retained the desired distance and substantially reduced the modeled turn burden. The highest-value outputs for review are a map, an elevation profile, the locations and severities of priced turns, and an audit of width where the course narrows.
+
+A week of additional work would focus first on making the most important exclusions observable. We would identify narrow and unobserved segments on the feasible candidate, validate a sample against race-day usable street width, and ask an organizer what clear width is required at different points in the field. We would then compare distance feasibility and course quality under several thresholds. One implementation would remove edges with a verified unacceptable effective width before building the model. A route through an unobserved segment would retain a flagged requirement for review until the team chooses an explicit policy.
+
+Second, we would compare different turn coefficients and thresholds with fresh solves under a common time allowance, reporting distance, ascent, turn-angle distribution, incumbent, and bound. We would also inspect turn radius where geometry is reliable and look for empirical information on how curvature affects running speed or effort. The model currently measures deflection at polyline tangents. The same deflection can occur at different radii. A calibration study would make the chosen penalty easier to interpret.
+
+Third, we would build a controlled runtime comparison for the shortest-path baseline, warm starts, and subtour cuts. The comparison would use a fixed graph and identical limits and would record first feasible solution time, final cost, bound, cut rounds, and reproducibility. These measurements would help decide whether to spend computation on tighter optimization or on improving the input data and validation.
+
+\subsection*{Data and implementation references}
+
+\begin{itemize}
+\item OpenStreetMap contributors. \href{https://www.openstreetmap.org/copyright}{Data attribution and terms}. Width tagging conventions are described in \href{https://wiki.openstreetmap.org/wiki/Key:width}{\texttt{width}}, \href{https://wiki.openstreetmap.org/wiki/Key:width:carriageway}{\texttt{width:carriageway}}, and \href{https://wiki.openstreetmap.org/wiki/Key:est_width}{\texttt{est\_width}}.
+\item OSMnx. \href{https://osmnx.readthedocs.io/en/stable/user-reference.html}{Public API and graph construction reference}.
+\item U.S. Geological Survey. \href{https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer}{3DEP elevation service}.
+\item HiGHS. \href{https://ergo-code.github.io/HiGHS/stable/terminology/}{Mixed-integer bounds and gap terminology}.
+\end{itemize}
+
+\subsection*{Working-draft and AI-use record}
+
+This document is an AI-assisted internal working draft. In this workspace, AI assistance also included inspecting and debugging the code, adding width metadata, running and checking experiments, and generating visualizations. The team should maintain its own record of tool use and review the course policy before preparing any material for submission.
+
+\end{document}

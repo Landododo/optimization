@@ -35,6 +35,7 @@ This project utilizes mixed-integer linear programming (MILP) and graph-search f
 │   ├── toy.py                  # Synthetic grid generators for unit tests
 │   └── viz.py                  # Matplotlib map + elevation profile plotter
 ├── tests/                      # Pytest suite
+├── animation/                  # Manim source, render instructions, and local animation output
 ├── data/                       # Cached DEMs (.tif), raw OSM (.graphml), and solver graphs (.pkl)
 └── output/                     # Generated route PNG visualizations
 ```
@@ -93,6 +94,28 @@ python scripts/build_boston_graph.py --region marathon --network bike --dem data
 ```
 
 > **Note on Caching & Overpass Rate Limits:** The builder automatically retries transient `502 Bad Gateway` / `504` Overpass API errors with exponential backoff and saves the raw OSM download to `data/raw_<region>_<network>.graphml`. Re-running the script with different `--segment-m` settings will reuse the local `.graphml` without hitting Overpass again.
+
+### Street width metadata
+
+Processed directed edges store `width_m` and `width_source`. The builder prefers an explicit carriageway width, then the mapped way width, then an OSM mapper's tagged estimate. Missing, conflicting, and ambiguous merged-way widths stay unknown. Read either attribute with `.get()` to support older pickles. Widths describe mapped roads or paths. The solver continues to rank routes using length, elevation, and turn costs. [OSM carriageway width](https://wiki.openstreetmap.org/wiki/Key:width:carriageway) · [OSM way width](https://wiki.openstreetmap.org/wiki/Key:width) · [OSM estimated width](https://wiki.openstreetmap.org/wiki/Key:est_width)
+
+With a local DEM, build an alternate graph and keep your existing caches available. A new raw-cache path imports all three OSM width tags, using the local Overpass response cache when available. An existing GraphML supplies the tags it already contains.
+
+```bash
+python scripts/build_boston_graph.py --region marathon --network bike \
+  --dem data/marathon_dem.tif --raw-cache data/raw_marathon_bike_width.graphml \
+  --output data/marathon_bike_width.pkl
+```
+
+```python
+from route_opt.boston import load_graph
+
+graph = load_graph("data/marathon_bike_width.pkl")
+known = [edge for _, _, edge in graph.edges(data=True) if edge.get("width_m") is not None]
+print(f"{len(known):,} of {graph.number_of_edges():,} directed segments have a mapped width")
+if known:
+    print(known[0]["width_m"], known[0]["width_source"])
+```
 
 ---
 
@@ -158,6 +181,8 @@ Each run prints summary metrics to the terminal and saves a two-panel figure in 
 **What is shown in the generated PNG:**
 1. **Left Panel (Route Map):** The background street network in light gray overlaid with the optimal closed loop colored by elevation (`viridis`), directional arrows showing travel direction along every segment, and a red star marking the start/finish line.
 2. **Right Panel (Elevation Profile):** Cumulative distance ($\text{km}$) plotted against elevation ($\text{m}$) along the entire route.
+
+The Manim film covers the Boston street graph, turn costs, the optimization model, and the resulting course. See the [animation guide](animation/README.md) for render commands and output locations.
 
 ---
 

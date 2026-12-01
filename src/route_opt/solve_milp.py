@@ -1,11 +1,11 @@
-"""Closed-loop route MILP (PuLP 4.x, COIN-OR CBC).
+"""Closed-loop route MILP (PuLP 4.x and HiGHS).
 
 Variables
   x[e]    binary: directed street e=(u,v) is traversed
   z       continuous in [0,1]: linearised turn penalty, z >= x_uv + x_vw - 1
   dp, dm  continuous >= 0: length overshoot / undershoot (soft length mode)
 
-If initial_route is given, its streets are passed to CBC as a starting solution.
+If initial_route is given, its streets are passed to HiGHS as a starting solution.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -64,9 +64,15 @@ def prune_ellipse(G, start, max_len):
     return G.edge_subgraph(keep).copy()
 
 
-def solve_loop(G, start, cfg: RouteConfig, time_limit=None, gap_rel=0.05,
+def solve_loop(G, start, cfg: RouteConfig, time_limit=None, gap_rel=0.99,
                prune=True, max_cut_rounds=200, length_penalty=10.0, msg=False,
-               initial_route=None):
+               initial_route=None, *, round_callback=None):
+    """Solve for one cycle, optionally reporting selected streets after each round.
+
+    The callback receives the round number, selected directed edges, and PuLP
+    solve statistics. Disconnected selections describe the relaxation for
+    that round, before the next subtour cuts are added.
+    """
     t_start = time.perf_counter()
     log.info(
         "Starting solve_loop: start=%s, target=%.1fm (tol=%.1fm), intersections_once=%s, "
@@ -168,7 +174,7 @@ def solve_loop(G, start, cfg: RouteConfig, time_limit=None, gap_rel=0.05,
         time.perf_counter() - t0,
     )
 
-    # Warm start: give CBC the quick route as a starting solution
+    # Set the candidate values before the first HiGHS solve.
     warm = initial_route is not None
     if warm:
         used = set(zip(initial_route[:-1], initial_route[1:]))
@@ -189,9 +195,10 @@ def solve_loop(G, start, cfg: RouteConfig, time_limit=None, gap_rel=0.05,
     total_cuts = 0
     for cut_round in range(1, max_cut_rounds + 1):
         t_round = time.perf_counter()
-        log.info("Cut round %d/%d: launching CBC solver...", cut_round, max_cut_rounds)
+        log.info("Cut round %d/%d: launching HiGHS solver...", cut_round, max_cut_rounds)
 
-        solver = pulp.HiGHS(msg=msg, timeLimit=time_limit, gapRel=0.99)
+        warm_options = {"warmStart": True} if warm and cut_round == 1 else {}
+        solver = pulp.HiGHS(msg=msg, timeLimit=time_limit, gapRel=gap_rel, **warm_options)
         with _heartbeat(f"Cut round {cut_round}"):
             stats = prob.solve(solver)
 
@@ -199,6 +206,8 @@ def solve_loop(G, start, cfg: RouteConfig, time_limit=None, gap_rel=0.05,
             raise RuntimeError(f"solver found no solution: {stats}")
 
         chosen = [e for e in edges if pulp.value(x[e]) > 0.5]
+        if round_callback is not None:
+            round_callback(cut_round, tuple(chosen), stats)
         H = nx.DiGraph()
         H.add_edges_from(chosen)
         bad = [c for c in nx.weakly_connected_components(H) if start not in c]

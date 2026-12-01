@@ -6,7 +6,7 @@ import rasterio
 from rasterio.transform import from_origin
 from shapely.geometry import LineString
 
-from route_opt.boston import nearest_node, prepare_graph, summarize
+from route_opt.boston import insert_exact_node, nearest_node, prepare_graph, summarize
 
 
 WEST, NORTH, RES = -71.10, 42.36, 0.0005   # 200 x 200 pixel DEM ~ 0.1 deg square
@@ -73,3 +73,50 @@ def test_summary_and_nearest_node(G_ll, dem_path):
     assert s["nodes"] == 9 and s["total_length_km"] > 0
     n = nearest_node(D, -71.09, 42.35)
     assert (D.nodes[n]["lon"], D.nodes[n]["lat"]) == pytest.approx((-71.09, 42.35))
+
+
+def test_width_follows_the_retained_parallel_edge(G_ll, dem_path):
+    original = G_ll.edges[0, 3, 0]
+    start, finish = original["geometry"].coords
+    middle = ((start[0] + finish[0]) / 2, start[1] + 0.00008)
+    original["geometry"] = LineString([start, middle, finish])
+    original["width"] = "9"
+    G_ll.add_edge(0, 3, geometry=LineString([start, finish]))
+    G_ll.edges[3, 0, 0]["est_width"] = "5.5"
+
+    graph = prepare_graph(G_ll, dem_path)
+    assert graph.edges[0, 3]["width_m"] is None
+    assert graph.edges[0, 3]["width_source"] is None
+    assert graph.edges[3, 0]["width_m"] == 5.5
+    assert graph.edges[3, 0]["width_source"] == "osm:est_width"
+
+
+def test_interior_bend_pieces_keep_their_way_width(G_ll, dem_path):
+    original = G_ll.edges[0, 3, 0]
+    start, finish = original["geometry"].coords
+    middle = ((start[0] + finish[0]) / 2, start[1] + 0.001)
+    original["geometry"] = LineString([start, middle, finish])
+    original["width:carriageway"] = "5.5 m"
+
+    graph = prepare_graph(G_ll, dem_path)
+    bend, = (node for node in graph if isinstance(node, str) and node.startswith("bend_"))
+    for edge in ((0, bend), (bend, 3)):
+        assert graph.edges[edge]["width_m"] == 5.5
+        assert graph.edges[edge]["width_source"] == "osm:width:carriageway"
+
+
+def test_snapping_keeps_width_and_accepts_old_edges(G_ll, dem_path):
+    G_ll.edges[0, 3, 0]["width"] = "6.5"
+    graph = prepare_graph(G_ll, dem_path)
+    reverse = graph.edges[3, 0]
+    del reverse["width_m"], reverse["width_source"]
+    original_length = graph.edges[0, 3]["length"]
+
+    start = insert_exact_node(graph, -71.089, 42.35)
+    assert start == "boston_finish"
+    for edge in ((0, start), (start, 3)):
+        assert graph.edges[edge]["width_m"] == 6.5
+        assert graph.edges[edge]["width_source"] == "osm:width"
+    assert graph.edges[0, start]["length"] + graph.edges[start, 3]["length"] == pytest.approx(original_length)
+    assert "width_m" not in graph.edges[3, start]
+    assert "width_m" not in graph.edges[start, 0]

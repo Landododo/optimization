@@ -19,6 +19,7 @@ import shapely
 from pyproj import Transformer
 from shapely.geometry import LineString, box
 from route_opt.costs import heading_deg, turn_angle_deg
+from route_opt.width import OSM_WIDTH_TAGS, osm_width
 import time
 import random
 import requests
@@ -97,6 +98,7 @@ def insert_exact_node(
 
     def _split_directed_edge(a, b, f):
         edge_data = dict(D.edges[a, b])
+        width_data = {key: edge_data[key] for key in ("width_m", "width_source") if key in edge_data}
         edge_ls: LineString = edge_data["geometry"]
         seg1 = substring(edge_ls, 0.0, f, normalized=True)
         seg2 = substring(edge_ls, f, 1.0, normalized=True)
@@ -114,6 +116,7 @@ def insert_exact_node(
             in_bearing=in_b1,
             out_bearing=out_b1,
             geometry=seg1,
+            **width_data,
         )
         D.add_edge(
             node_id,
@@ -124,6 +127,7 @@ def insert_exact_node(
             in_bearing=in_b2,
             out_bearing=out_b2,
             geometry=seg2,
+            **width_data,
         )
 
     # Split both directions if the street is two-way
@@ -190,6 +194,10 @@ def _split_sharp_bends(G: nx.MultiDiGraph, bend_threshold_deg: float = 30.0) -> 
     for u, v, k, d in G.edges(keys=True, data=True):
         ls: LineString = d["geometry"]
         coords = list(ls.coords)
+        sub_d = {
+            name: value for name, value in d.items()
+            if name not in ("geometry", "length", "in_bearing", "out_bearing")
+        }
         if len(coords) <= 2 or ls.length < 15.0:
             in_b, out_b = _edge_bearings(ls)
             H.add_edge(u, v, geometry=ls, length=ls.length, in_bearing=in_b, out_bearing=out_b, **sub_d)
@@ -217,7 +225,6 @@ def _split_sharp_bends(G: nx.MultiDiGraph, bend_threshold_deg: float = 30.0) -> 
                 curr_node = v
 
             in_b, out_b = _edge_bearings(sub_ls)
-            sub_d = {k_attr: v_attr for k_attr, v_attr in d.items() if k_attr not in ("geometry", "length")}
             H.add_edge(
                 prev_node,
                 curr_node,
@@ -301,6 +308,7 @@ def prepare_graph(
         if D.has_edge(u, v) and D[u][v]["length"] <= d["length"]:
             continue                       # keep the shorter parallel edge
         asc, desc = climb[(u, v, k)]
+        width_m, width_source = osm_width(d)
         D.add_edge(
             u,
             v,
@@ -310,6 +318,8 @@ def prepare_graph(
             in_bearing=float(d["in_bearing"]),
             out_bearing=float(d["out_bearing"]),
             geometry=d["geometry"],
+            width_m=width_m,
+            width_source=width_source,
         )
     return D
 
@@ -322,6 +332,7 @@ def _download_osm_with_backoff(
     """Download an OSMnx graph with exponential backoff on 502/504/429 server errors."""
     ox.settings.use_cache = True
     ox.settings.requests_timeout = 300  # allow up to 5 min for large bounding boxes
+    ox.settings.useful_tags_way = list(dict.fromkeys([*ox.settings.useful_tags_way, *OSM_WIDTH_TAGS]))
 
     for attempt in range(max_retries):
         try:
