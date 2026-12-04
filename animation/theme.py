@@ -18,6 +18,22 @@ FONT = next((font for font in ("DejaVu Sans", "Avenir Next", "Arial") if font in
 MONO_FONT = next((font for font in ("DejaVu Sans Mono", "Menlo", "Courier New") if font in _AVAILABLE_FONTS), "Monospace")
 
 
+def elevation_terms(data, climb, descent):
+    if data is None:
+        ascent_weight, descent_weight = 0.5, 0.0
+    else:
+        settings = data.get("metadata", {}).get("settings", {})
+        settings = data.get("solver", {}).get("settings", settings)
+        # Network exports made before settings were included used the original weights.
+        ascent_weight = settings.get("alpha", 1.0)
+        descent_weight = settings.get("beta", 0.5)
+    return [
+        f"{weight:g} × {name}"
+        for weight, name in ((ascent_weight, climb), (descent_weight, descent))
+        if weight
+    ]
+
+
 def label(value, size=28, color=INK, *, bold=False, mono=False):
     font = MONO_FONT if mono else FONT
     return Text(value, font=font, font_size=size, color=color, weight="BOLD" if bold else "NORMAL")

@@ -3,7 +3,8 @@ import math
 import networkx as nx
 import pytest
 
-from route_opt.costs import turn_angle_deg, turn_penalty
+from route_opt.config import RouteConfig
+from route_opt.costs import street_cost, turn_angle_deg, turn_penalty
 from route_opt.line_graph import shortest_route
 
 
@@ -28,6 +29,17 @@ def test_turn_angle_wraps():
 def test_turn_penalty_zero_below_threshold_and_step_variant():
     assert turn_penalty(29, threshold=30) == 0.0
     assert turn_penalty(45, threshold=30, k=2.0, convex=False) == 2.0
+
+
+def test_default_elevation_cost_charges_half_the_climb():
+    graph = make_graph({"A": (0, 0, 0), "B": (100, 0, 20)}, [("A", "B")])
+    config = RouteConfig()
+    assert street_cost(0, 20, 100) == config.street_cost(graph, "A", "B") == 110.0
+    assert street_cost(20, 0, 100) == config.street_cost(graph, "B", "A") == 100.0
+
+    # A sampled segment can climb and descend more than its endpoints suggest.
+    graph.edges["A", "B"].update(ascent=30.0, descent=10.0)
+    assert config.street_cost(graph, "A", "B") == 115.0
 
 
 def test_prefers_flat_route_over_hill_of_equal_length():

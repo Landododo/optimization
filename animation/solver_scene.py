@@ -16,6 +16,7 @@ from manim import (
 )
 
 from theme import AMBER, BLUE, BORDER, INK, MUTED, PANEL, STREET, TEAL, heading, label, panel
+from theme import elevation_terms
 
 CORAL = "#8B4440"
 
@@ -127,7 +128,7 @@ def _prune(scene, target_m, solver):
     _end_slide(scene)
 
 
-def _model(scene, target_m, tolerance_m):
+def _model(scene, target_m, tolerance_m, data):
     title = heading("MIXED-INTEGER LINEAR PROGRAM", "Choose streets and charge their turns")
     cards = VGroup(_panel(-2.99, 6.72), _panel(3.53, 5.64))
     a, b, c = _p(-5.58, 0.36), _p(-3.44, 0.36), _p(-3.44, 1.37)
@@ -158,10 +159,9 @@ def _model(scene, target_m, tolerance_m):
         ),
         _left("Lengths in km", 1.02, -1.75, 15, MUTED),
     )
-    footer = _left(
-        "Minimize street distance + 1.0 × climb + 0.5 × descent + turn points.",
-        -6.35, -3.04, 22, MUTED,
-    )
+    terms = ["street distance", *elevation_terms(data, "climb", "descent"), "turn points"]
+    objective = " + ".join(terms)
+    footer = _left(f"Minimize {objective}.", -6.35, -3.04, 22, MUTED)
     scene.play(FadeIn(title), FadeIn(cards), run_time=0.68)
     scene.play(FadeIn(decision[:4]), FadeIn(limits[0]), GrowArrow(ab), FadeIn(bc), run_time=0.74)
     scene.play(FadeIn(ab_chosen), FadeIn(bc_open), FadeIn(limits[1:5]), run_time=0.76)
@@ -334,6 +334,6 @@ def play_solver_chapter(scene, data=None):
     target_m = float(solver.get("target_m", 42195.0))
     tolerance_m = float(solver.get("tolerance_m", 200.0))
     _prune(scene, target_m, solver)
-    _model(scene, target_m, tolerance_m)
+    _model(scene, target_m, tolerance_m, data)
     _branch(scene)
     _cut(scene)

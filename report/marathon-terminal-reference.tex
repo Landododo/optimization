@@ -1,0 +1,287 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.83in,headheight=15pt]{geometry}
+\usepackage{xcolor,booktabs,fancyhdr,microtype}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{Ink}{HTML}{242B28}
+\definecolor{Green}{HTML}{28584B}
+\definecolor{Muted}{HTML}{53615A}
+\definecolor{Panel}{HTML}{EEF2ED}
+\hypersetup{colorlinks=true,linkcolor=Green,urlcolor=Green,
+  pdftitle={Marathon Optimization Terminal Reference}}
+\urlstyle{tt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.48em}
+\setlength{\fboxsep}{7pt}
+\renewcommand{\arraystretch}{1.2}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{Muted}15.C57 \enspace Marathon optimization}
+\fancyhead[R]{\small\color{Muted}Terminal reference}
+\fancyfoot[R]{\small\color{Muted}\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+
+\newsavebox{\commandcontents}
+\newenvironment{commandbox}
+  {\par\smallskip\begin{lrbox}{\commandcontents}%
+   \begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}%
+   \setlength{\parskip}{0pt}}
+  {\end{minipage}\end{lrbox}%
+   \noindent\colorbox{Panel}{\usebox{\commandcontents}}\par\smallskip}
+\newcommand{\step}[1]{\par\medskip{\bfseries\color{Green}#1}\par}
+\newcommand{\flag}[1]{\texttt{#1}}
+\newcommand{\sheet}[2]{\clearpage\hypertarget{#1}{}\section*{#2}}
+
+\begin{document}
+\color{Ink}
+{\small\bfseries\color{Green} BOSTON COURSE DESIGN \enspace / \enspace COMMANDS AND SETTINGS\par}
+\vspace{0.35em}
+{\LARGE\bfseries Marathon Optimization\\[2pt] Terminal Reference\par}
+\vspace{0.38em}
+{\small December 3, 2026 \hfill Checkout \texttt{055c384}\par}
+
+\medskip
+Build or select a processed street graph, solve a route on it, then render a saved solution in Manim if you want a video.
+
+{\small
+\hyperlink{graphs}{Graph files and width (2)} \enspace
+\hyperlink{controls}{Solver options (3)} \enspace
+\hyperlink{python}{Custom weights (4)} \enspace
+\hyperlink{manim}{Manim (5--6)}\par}
+
+\step{Open the repo and activate its Python environment}
+\begin{commandbox}
+\begin{verbatim}
+cd "/Users/calderrussell/Documents/15.C57/Final Project/optimization"
+source .venv/bin/activate
+\end{verbatim}
+\end{commandbox}
+
+On a fresh checkout, first create the environment with Python 3.12 or newer and install the solver dependencies. Run all examples from the repository root.
+
+\begin{commandbox}
+\begin{verbatim}
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install osmnx networkx "shapely>=2" numpy scipy \
+  matplotlib "pulp>=4" highspy rasterio py3dep rioxarray pytest
+\end{verbatim}
+\end{commandbox}
+
+\step{Run a 5 km test, then try a full marathon}
+\begin{commandbox}
+\begin{verbatim}
+python -u scripts/solve_boston_loop.py \
+  --graph data/marathon_bike.pkl --km 5 \
+  --length-penalty 0 --time-limit 30
+
+python -u scripts/solve_boston_loop.py \
+  --graph data/marathon_bike.pkl --km 42.195 \
+  --length-penalty 0 --time-limit 300
+\end{verbatim}
+\end{commandbox}
+
+The terminal reports the snapped start, length, ascent, descent, and charged turns. Both commands write \path{output/by_graph/marathon_bike_loop.png}, so rename the first PNG if you want both. A full-distance solve can take longer to find a connected loop. Page 6 shows how to supply an existing course as a warm start.
+
+\sheet{graphs}{02 \quad Build or select the graph}
+The processed pickle is a directed NetworkX graph. Nodes are junctions and inserted bends. Edges carry length, geometry, ascent, descent, and street bearings. Width-aware files also carry \flag{width\_m} and \flag{width\_source}.
+
+\begin{tabular}{@{}p{0.53\linewidth}p{0.42\linewidth}@{}}
+\toprule
+\textbf{Path} & \textbf{Role}\\
+\midrule
+\path{data/marathon_bike.pkl} & Original solver-ready Boston bike graph.\\
+\path{data/marathon_bike_width.pkl} & Same network with width metadata.\\
+\path{data/marathon_bike_min_width_8m.pkl} & Graph prepared with an 8 m cutoff.\\
+\path{data/raw_marathon_bike_width.graphml} & Raw OSM cache with retained width tags.\\
+\path{data/marathon_dem.tif} & Terrain raster used to build the graph.\\
+\bottomrule
+\end{tabular}
+
+\step{Build the original graph on a fresh clone}
+Generated caches are Git-ignored. If the original graph is missing, build it with the following command. It can download map and elevation data.
+
+\begin{commandbox}
+\begin{verbatim}
+python scripts/build_boston_graph.py --region marathon --network bike
+\end{verbatim}
+\end{commandbox}
+
+The build presets are \flag{small}, \flag{esplanade}, \flag{wide}, and \flag{marathon}, with \flag{walk}, \flag{bike}, or \flag{drive} networks. Use \flag{--segment-m} to change the elevation sampling interval (default 25 m).
+
+\step{Build a separate graph with a width cutoff}
+This example uses the local terrain raster. A raw-cache path with no file can trigger a map download. A street exactly at the cutoff remains eligible.
+
+\begin{commandbox}
+\begin{verbatim}
+python scripts/build_boston_graph.py --region marathon --network bike \
+  --dem data/marathon_dem.tif \
+  --raw-cache data/raw_marathon_bike_width.graphml \
+  --min-width-m 8 --output data/marathon_bike_min_width_8m.pkl
+\end{verbatim}
+\end{commandbox}
+
+Unknown widths stay eligible. Add \flag{--drop-unknown-width} and use a different \flag{--output} to require a mapped width. The builder retains the largest strongly connected component after filtering, so the snapped start can move. To retain metadata without filtering, omit the cutoff and use the width-metadata filename in the table.
+
+\step{Switch pickles without rebuilding}
+\begin{commandbox}
+\begin{verbatim}
+python -u scripts/solve_boston_loop.py \
+  --graph data/marathon_bike_min_width_8m.pkl \
+  --km 5 --length-penalty 0 --time-limit 15
+\end{verbatim}
+\end{commandbox}
+Change the \flag{--graph} path to select a different network. The 8 m file was verified with a 4.949 km test loop. Use \flag{--km 42.195} for a full-distance run. The animation exporter also accepts \flag{--graph}.
+
+\sheet{controls}{03 \quad Choose solver settings}
+Run \path{scripts/solve_boston_loop.py} with \flag{--help} to list its flags.
+
+\begin{tabular}{@{}p{0.29\linewidth}p{0.65\linewidth}@{}}
+\toprule
+\textbf{Flag} & \textbf{Effect}\\
+\midrule
+\flag{--graph PATH} & Selects the pickle directly. Relative paths use the working directory.\\
+\flag{--region}, \flag{--network} & Without a graph path, select \path{data/<region>_<network>.pkl}. Defaults are \flag{marathon} and \flag{walk}. Use \flag{bike} for the cached marathon example.\\
+\flag{--km} & Target distance in kilometers. Default is 42.195.\\
+\flag{--start-lon}, \flag{--start-lat} & Start and finish longitude and latitude. Defaults are \flag{-71.07847} and \flag{42.34962} near the Boylston Street finish. The solver snaps to the selected graph.\\
+\flag{--length-penalty} & \flag{0} selects a hard band. A positive value charges per meter of absolute distance error and permits routes outside the band.\\
+\flag{--time-limit} & Seconds per solver round. Default is 7200. In this CLI, \flag{0} removes the time limit.\\
+\flag{--quiet} & Hides the live HiGHS table. Leave it off to see objective bounds and gap.\\
+\bottomrule
+\end{tabular}
+
+\step{Hard distance windows}
+The runner uses the smaller of 200 m and 3\% of the target. The marathon band is \textbf{41.995--42.395 km}. The 5 km band is \textbf{4.850--5.150 km}. The animation exporter uses a fixed \textbf{200 m} hard tolerance for both distances.
+
+\step{Read the result and the bound}
+A connected route can be returned with a wide objective gap. The plain CLI uses a relative gap tolerance of \flag{0.99}. Its printed \flag{total cost} is the street and interior-turn score. The full solver objective also includes any charged finish-to-start turn and any soft distance penalty.
+
+Set the gap through the Python API on page 4 or the exporter on page 6. A value of \flag{0.05} targets a 5\% gap. \flag{0} requests zero relative gap. Time limits and numerical stopping tolerances still apply. Read the final connected round's objective, best bound, and gap. The saved 42.275 km film course had a \textbf{48.9\%} objective gap.
+
+\step{What the model does with the graph}
+A mixed-integer program selects streets. Two length-based Dijkstra searches prune streets that cannot fit, and iterative cuts eliminate disconnected cycles. Turn costs come from consecutive street bearings. Width affects eligibility through the chosen pickle.
+
+If the log says the start has no usable streets, check the snapped coordinate, the target length, and the width cutoff. If the solver reaches its limit before finding a route, supply a compatible seed through the exporter or allow more time.
+
+\sheet{python}{04 \quad Turn costs on or off}
+Edit \flag{RouteConfig(...)} in the runner you plan to use. The plain runner uses \path{scripts/solve_boston_loop.py}, while the film's solve uses \path{animation/build_animation_data.py}. For a one-off terminal experiment, use the Python API below.
+
+\begin{tabular}{@{}p{0.36\linewidth}p{0.58\linewidth}@{}}
+\toprule
+\textbf{Python setting} & \textbf{Use}\\
+\midrule
+\raggedright \flag{alpha}, \flag{beta}, \flag{gamma} & \raggedright Weights on ascent, descent, and distance. Boston uses 1, 0.5, and 1. Set \flag{alpha=0, beta=0} to turn off elevation costs.\tabularnewline
+\raggedright \flag{turn\_k}, \flag{turn\_threshold\_deg}, \flag{turn\_convex} & \raggedright Boston uses \flag{0.2}, \flag{30}, and \flag{True}. Above 30 degrees, the cost is \(0.2(\theta-30)^2\). Set \flag{turn\_k=0} to turn it off or \flag{turn\_convex=False} for a flat charge.\tabularnewline
+\raggedright \flag{target\_length\_m}, \flag{length\_tol\_m} & \raggedright Target and hard tolerance in meters. Pass \flag{length\_penalty=None} to \flag{solve\_loop} for the hard window.\tabularnewline
+\raggedright \flag{intersections\_once} & \raggedright Keep \flag{True} for simple loops. \flag{False} permits junction revisits, while streets still have binary selections. The model can charge extra turn pairs at revisited junctions. Repeat laps use a separate experiment.\tabularnewline
+\bottomrule
+\end{tabular}
+
+\step{Run a length-only test without editing source}
+\begin{commandbox}
+\begin{verbatim}
+PYTHONPATH=src python - <<PY
+from route_opt.boston import load_graph, insert_exact_node
+from route_opt.config import RouteConfig
+from route_opt.solve_milp import solve_loop
+
+graph = load_graph("data/marathon_bike_min_width_8m.pkl")
+start = insert_exact_node(graph, -71.07847, 42.34962)
+cfg = RouteConfig(target_length_m=5000, length_tol_m=150,
+                  alpha=0, beta=0, gamma=1, turn_k=0)
+res = solve_loop(graph, start, cfg, length_penalty=None,
+                 time_limit=30, gap_rel=0.05, msg=False)
+print(res.stats.length_m, res.objective)
+PY
+\end{verbatim}
+\end{commandbox}
+
+The API also offers \flag{initial\_route} for a compatible warm start, \flag{prune=False} to disable distance pruning, and \flag{max\_cut\_rounds} to cap connectivity rounds. The default prune cap is 110\% of target, so consider turning it off for a soft distance penalty or unusually wide hard band. This example prints the distance and objective. Set \flag{msg=True} to see the live HiGHS table.
+
+\sheet{manim}{05 \quad Render the saved Manim course}
+The complete film reads \path{animation/output/data/boston.json} for the final course and \path{animation/output/data/demo/boston.json} for the separate 5 km replay. These bundles contain geometry, the ordered route, elevation samples, and solver rounds. A render reuses both saved solutions.
+
+\step{Set up Manim once}
+If \flag{manim --version} already works, use your existing renderer. To set up Conda, install \href{https://conda-forge.org/download/}{Miniforge} and open a new Terminal. Then create an environment with the version used by this project. See the \href{https://docs.manim.community/en/stable/installation/conda.html}{official Manim installation guide} for details.
+
+\begin{commandbox}
+\begin{verbatim}
+conda create -n marathon-manim -c conda-forge manim=0.22.1 ffmpeg
+conda run -n marathon-manim manim --version
+\end{verbatim}
+\end{commandbox}
+
+\step{Render the complete movie to a new file}
+\begin{commandbox}
+\begin{verbatim}
+conda run -n marathon-manim manim render -qm \
+  --media_dir animation/output/render \
+  -o "$PWD/animation/output/marathon-preview.mp4" \
+  animation/marathon.py MarathonExplained
+\end{verbatim}
+\end{commandbox}
+
+If Manim is on your PATH, replace \flag{conda run -n marathon-manim manim} with \flag{manim}. Use \flag{-qh} for higher quality, \flag{--fps 30} to set the frame rate, or \flag{-s} with a PNG output name to preview the last frame. The original video is \path{animation/output/marathon-optimization.mp4}.
+
+\step{Render one chapter}
+Replace \flag{MarathonExplained} with the scene you want. Choose a different \flag{-o} filename for each movie.
+
+\begin{tabular}{@{}p{0.31\linewidth}p{0.63\linewidth}@{}}
+\toprule
+\textbf{Scene} & \textbf{Contents}\\
+\midrule
+\flag{BostonNetwork} & Street network and zoom into a junction.\\
+\flag{TurnEncoding} & Turns and the directed line graph.\\
+\flag{MarathonModel} & Illustrative solver steps. Runs independently of the JSON bundles.\\
+\flag{BostonCourse} & Recorded 5 km cut rounds and final course reveal.\\
+\bottomrule
+\end{tabular}
+
+Use \path{animation/build_animation_data.py} to regenerate missing JSON bundles. The commands for seeds, refinement, and the 5 km replay are in \path{animation/README.md}. Use the exporter's \flag{--network-only} for the network and junction scenes alone.
+
+\sheet{newcourse}{06 \quad Solve and show a different course}
+Use the project's \path{.venv} for export and the Manim environment for rendering. The following example ran against the same graph with a different saved seed and produced a 42.127 km loop. It writes to its own directory.
+
+\begin{commandbox}
+\begin{verbatim}
+source .venv/bin/activate
+python -u animation/build_animation_data.py \
+  --graph data/marathon_bike.pkl --dem data/marathon_dem.tif \
+  --target-km 42.195 --gap 0.60 --time-limit 60 --max-rounds 20 \
+  --seed-route animation/output/data/marathon_seed_refined.json \
+  --output animation/output/data/alternate
+\end{verbatim}
+\end{commandbox}
+
+\begin{commandbox}
+\begin{verbatim}
+MARATHON_ANIMATION_DATA="$PWD/animation/output/data/alternate/boston.json" \
+  conda run -n marathon-manim manim render -qm \
+  --media_dir animation/output/render \
+  -o "$PWD/animation/output/alternate-course.mp4" \
+  animation/marathon.py BostonCourse
+\end{verbatim}
+\end{commandbox}
+
+\flag{--seed-route} supplies a starting candidate. Manim displays the route the exporter writes to the new \flag{boston.json}. Use \flag{MARATHON\_ANIMATION\_DATA} to select any compatible saved course bundle, or \flag{MARATHON\_ANIMATION\_DEMO} to swap the 5 km replay independently.
+
+\step{Search for a better course}
+For the original graph, use \path{animation/output/data/marathon_seed_final.json} as the seed. Try a tighter \flag{--gap} such as \flag{0.05}, a longer positive \flag{--time-limit}, and a larger \flag{--max-rounds}. The exporter passes its time limit to HiGHS directly, so give it positive seconds. Check the final round in \flag{boston\_trace.json} for the gap achieved.
+
+\step{Use a width-filtered graph}
+Change \flag{--graph} to the filtered pickle. Omit the original \flag{--seed-route} or generate a new one using \path{animation/find_seed_route.py} with the same graph and a new output path. The original seeds reference streets removed by the 8 m filter. For a quicker filtered replay, export a 5 km test.
+
+\begin{commandbox}
+\begin{verbatim}
+python -u animation/build_animation_data.py \
+  --graph data/marathon_bike_min_width_8m.pkl --target-km 5 \
+  --time-limit 10 --max-rounds 30 --gap 0.99 \
+  --output animation/output/data/demo-8m
+\end{verbatim}
+\end{commandbox}
+
+Point \flag{MARATHON\_ANIMATION\_DEMO} to \path{animation/output/data/demo-8m/boston.json} when rendering. This swaps only the replay.
+
+To change weights or the start, edit the exporter's \flag{RouteConfig(...)} or \flag{START\_LONLAT}. It expects a simple loop in a hard distance band. Review fixed captions such as the turn formula, Boylston label, and warm-start credit after changing the model or running without a seed.
+
+\end{document}

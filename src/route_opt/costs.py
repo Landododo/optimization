@@ -1,6 +1,9 @@
 """Street and turn costs. Coordinates are planar (x = east, y = north), in meters."""
 import math
 
+DEFAULT_ASCENT_WEIGHT = 0.5
+DEFAULT_DESCENT_WEIGHT = 0.0
+
 
 def heading_deg(p, q):
     """Compass heading from p to q in [0, 360)."""
@@ -24,7 +27,9 @@ def turn_penalty(theta, threshold=30.0, k=0.1, convex=True):
     return k
 
 
-def street_cost(elev_u, elev_v, length, alpha=1.0, beta=0.5, gamma=1.0):
+def street_cost(
+    elev_u, elev_v, length, alpha=DEFAULT_ASCENT_WEIGHT, beta=DEFAULT_DESCENT_WEIGHT, gamma=1.0
+):
     """alpha weights ascent, beta weights descent, gamma weights length."""
     ascent = max(0.0, elev_v - elev_u)
     descent = max(0.0, elev_u - elev_v)

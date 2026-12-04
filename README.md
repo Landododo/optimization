@@ -1,13 +1,13 @@
 # Marathon Route Optimization
 
-This project utilizes mixed-integer linear programming (MILP) and graph-search for generating closed-loop running and marathon routes from any starting coordinate. Using OpenStreetMap (OSM) street networks and USGS 3DEP Digital Elevation Models (DEM), the solver finds simple loops of a target distance (e.g., $42.195\text{ km}$ for a marathon) that minimize cumulative uphill/downhill fatigue and sharp deceleration turns.
+This project utilizes mixed-integer linear programming (MILP) and graph-search for generating closed-loop running and marathon routes from any starting coordinate. Using OpenStreetMap (OSM) street networks and USGS 3DEP Digital Elevation Models (DEM), the solver finds simple loops of a target distance (e.g., $42.195\text{ km}$ for a marathon) and scores them by distance, cumulative climb, and sharp turns by default.
 
 ---
 
 ## Problem Formulation & Features
 
 * **Line-Graph & Turn Modeling:** Directed street segments are modeled with exact road-tangent entry and exit bearings. Curving streets with sharp interior bends ($> 30^\circ$) are automatically split into sub-segments so mid-street hairpins are penalized alongside intersection turns.
-* **Asymmetric Elevation Profiling:** Street geometries are densified every $25\text{ m}$ and sampled against high-resolution DEM rasters (with moving-average smoothing) to compute separate cumulative climb ($\alpha$) and descent ($\beta$) costs within every segment.
+* **Elevation Profiling.** Street geometries are densified every $25\text{ m}$ and sampled against high-resolution DEM rasters with moving-average smoothing to measure cumulative climb and descent within each segment. The default objective adds 0.5 points per meter of climb and zero points per meter of descent.
 * **Degree-Based Turn Penalties:** Turns below a configurable angle threshold (default $30^\circ$) incur zero penalty; sharper turns incur either a convex power penalty $k(\theta - \theta_0)^2$ or a step penalty (based on turn_convex value).
 * **Exact Route Constraints:**
   * Closed loop starting and ending at the same chosen coordinate.
@@ -209,8 +209,8 @@ The Manim film covers the Boston street graph, turn costs, the optimization mode
 
 Edit `RouteConfig` in `src/route_opt/config.py` (or inside `scripts/solve_boston_loop.py`) to experiment with different runner trade-offs:
 
-* `alpha` (default `1.0`): Penalty weight per meter of uphill climb.
-* `beta` (default `0.5`): Penalty weight per meter of downhill descent.
+* `alpha` defaults to `0.5` points per meter of uphill climb.
+* `beta` defaults to `0.0` points per meter of downhill descent.
 * `gamma` (default `1.0`): Base cost per meter of distance traveled.
 * `turn_threshold_deg` (default `30.0`): Minimum deflection angle (in degrees) before a turn is penalized.
 * `turn_k` (default `0.2`): Multiplier controlling how aggressively sharp turns are avoided relative to hill climbs.

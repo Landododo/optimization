@@ -101,7 +101,7 @@ Let \(G=(V,E)\) be the processed directed graph, \(s\in V\) the start and finish
 c_e=\gamma\ell_e+\alpha a_e+\beta d_e,\qquad
 q_p=k\bigl(\max\{0,\theta_p-\theta_0\}\bigr)^2.
 \]
-The Boston configuration uses \((\gamma,\alpha,\beta)=(1,1,0.5)\), \(\theta_0=30^\circ\), and \(k=0.2\). A \(90^\circ\) turn contributes \(720\) cost points. Let \(\mathcal U\) be the collection of sets \(U\subseteq E\) grouping edges with the same unordered pair of endpoints.
+The recorded Boston runs used \((\gamma,\alpha,\beta)=(1,1,0.5)\), \(\theta_0=30^\circ\), and \(k=0.2\). The current solver defaults to \(\alpha=0.5\) and \(\beta=0\). A \(90^\circ\) turn contributes \(720\) cost points in the Boston configuration. Let \(\mathcal U\) be the collection of sets \(U\subseteq E\) grouping edges with the same unordered pair of endpoints.
 
 The variable \(x_e\in\{0,1\}\) indicates whether edge \(e\) is selected. Define \(y_v=\sum_{e\in\delta^-(v)}x_e\) as the selected arrivals at \(v\). For \(p=(e,f)\in\mathcal P\), the continuous variable \(z_p\in[0,1]\) prices the joint selection of the two edges. The hard-window model is
 \begin{align}

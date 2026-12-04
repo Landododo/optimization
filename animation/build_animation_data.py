@@ -155,6 +155,7 @@ def export_network(graph, geometry, start, config):
         },
         "junction": export_junction(geometry, graph, config),
         "metadata": {
+            "settings": asdict(config),
             "street_source": "© OpenStreetMap contributors, ODbL, OSMnx bike network",
             "street_source_url": "https://www.openstreetmap.org/copyright",
             "dem_source": "USGS 3DEP bare-earth DEM, requested at 10 m",

@@ -11,8 +11,8 @@ def _pos(G, n):
 # In src/route_opt/config.py
 @dataclass
 class RouteConfig:
-    alpha: float = 1.0
-    beta: float = 0.5
+    alpha: float = costs.DEFAULT_ASCENT_WEIGHT
+    beta: float = costs.DEFAULT_DESCENT_WEIGHT
     gamma: float = 1.0
 
     turn_threshold_deg: float = 30.0

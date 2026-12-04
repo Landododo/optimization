@@ -55,17 +55,17 @@ def turn_aware_leg(graph, line_graph, source, target, blocked, used_streets, inc
     raise nx.NetworkXNoPath
 
 
-def connect_waypoints(graph, waypoints):
+def connect_waypoints(graph, waypoints, config):
     route = [waypoints[0]]
     used = set(route)
     used_streets = set()
     for i, (source, target) in enumerate(zip(waypoints, waypoints[1:])):
         blocked = (used | set(waypoints[i + 2:])) - {source, target}
 
-        def weight(u, v, data):
+        def weight(u, v, _data):
             if u in blocked or v in blocked or frozenset((u, v)) in used_streets:
                 return None
-            return data["length"] + data["ascent"] + 0.5 * data["descent"]
+            return config.street_cost(graph, u, v)
 
         try:
             _, path = nx.bidirectional_dijkstra(graph, source, target, weight=weight)
@@ -151,7 +151,7 @@ def search(graph, start, target, tolerance, report, attempts, random_seed):
         waypoints = [start, *selected, start]
         if index % 2:
             waypoints.reverse()
-        route = connect_waypoints(graph, waypoints)
+        route = connect_waypoints(graph, waypoints, cfg)
         if route is None:
             continue
         length = route_length(graph, route)

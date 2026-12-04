@@ -9,7 +9,7 @@ from manim import (
     Scene, Triangle, VGroup, VMobject, linear,
 )
 from theme import AMBER, BACKGROUND, BLUE, BORDER, INK, MUTED, STREET, TEAL
-from theme import heading, label as theme_label, panel
+from theme import elevation_terms, heading, label as theme_label, panel
 
 
 def xy(x, y):
@@ -180,8 +180,10 @@ def play_graph_chapter(scene, data=None):
     street_inputs = VGroup(
         label("COST OF ONE STREET", 0.43, 1.10, 20, BLUE, left=True, bold=True),
         label("Distance", 0.43, 0.44, 31, INK, left=True, bold=True),
-        label("+ cumulative climb", 0.43, -0.08, 31, INK, left=True, bold=True),
-        label("+ 0.5 × cumulative descent", 0.43, -0.60, 31, INK, left=True, bold=True),
+        *(
+            label(f"+ {term}", 0.43, -0.08 - 0.52 * i, 31, INK, left=True, bold=True)
+            for i, term in enumerate(elevation_terms(data, "cumulative climb", "cumulative descent"))
+        ),
         label("Each distance term is measured in meters.", 0.43, -1.37, 21, MUTED, left=True),
     )
     guide = VGroup(
